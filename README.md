@@ -1,6 +1,6 @@
 # Media Properties for Obsidian
 
-**English** · [한국어](README.ko.md)
+**English** · [한국어](README.ko.md) · [Report an issue](https://github.com/socio2643/obsidian-media-properties/issues/new/choose) · [GitHub guide (한국어)](사용설명서.md)
 
 Write a Markdown note beneath an image, video, audio file or PDF. The note, tags and custom properties travel with the file, not a companion `.md` file.
 

@@ -1,6 +1,6 @@
 # Media Properties for Obsidian
 
-[English](README.md) · **한국어**
+[English](README.md) · **한국어** · [이슈 등록](https://github.com/socio2643/obsidian-media-properties/issues/new/choose) · [GitHub 사용설명서](사용설명서.md)
 
 이미지·동영상·오디오·PDF를 보면서 바로 아래에 마크다운 메모를 적습니다. 메모와 태그, 사용자 속성은 별도 `.md` 노트가 아니라 **미디어 파일 자체**에 저장됩니다.
 
