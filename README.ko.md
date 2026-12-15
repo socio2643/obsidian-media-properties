@@ -1,6 +1,6 @@
 # Media Properties for Obsidian
 
-[English](README.md) · **한국어** · [이슈 등록](https://github.com/socio2643/obsidian-media-properties/issues/new/choose) · [GitHub 사용설명서](사용설명서.md)
+[English](README.md) · **한국어** · [이슈 등록](https://github.com/socio2643/obsidian-media-properties/issues/new/choose)
 
 이미지·동영상·오디오·PDF를 보면서 바로 아래에 마크다운 메모를 적습니다. 메모와 태그, 사용자 속성은 별도 `.md` 노트가 아니라 **미디어 파일 자체**에 저장됩니다.
 
@@ -26,7 +26,7 @@
 | MP3, FLAC, WAV | Python 3 및 Mutagen 별도 설치 |
 | MKV | MKVToolNix의 `mkvextract`, `mkvpropedit` 별도 설치 |
 
-옵시디언에서 해당 파일이 지원되는 뷰어로 열려야 합니다. 실제 지원 범위는 뷰어·코덱·설치한 도구에 따라 달라집니다. 파일 복사와 갱신에 macOS 유틸리티를 사용합니다. [ExifTool](https://exiftool.org/)에는 [별도 라이선스](tools/exiftool/LICENSE)가 적용됩니다.
+옵시디언에서 해당 파일이 지원되는 뷰어로 열려야 합니다. 실제 지원 범위는 뷰어·코덱·설치한 도구에 따라 달라집니다. 파일 복사와 갱신에 macOS 유틸리티를 사용합니다.
 
 ## 설정과 제약 사항
 
@@ -34,3 +34,11 @@
 - **태그와 백링크**는 기본적으로 이번 실행 중 열어 본 미디어를 대상으로 합니다. ‘열지 않은 미디어의 태그와 백링크도 포함’을 켜면 시작할 때 지원 이미지와 MP4·MOV·PDF도 읽습니다. 클라우드에만 있는 파일은 다운로드될 수 있습니다.
 - **백링크**는 데스크톱 백링크 패널에 표시하며 옵시디언 버전에 따라 동작이 달라질 수 있습니다. 그래프 전체에 마크다운 노트로 등록되는 것은 아닙니다. 연결 대상의 이름을 변경해도 미디어 안의 링크는 자동 수정되지 않습니다.
 - **다른 앱으로 편집**하면 메타데이터가 사라지거나 사용자 속성이 보이지 않을 수 있습니다. 플러그인을 꺼도 파일에 기록한 데이터는 남습니다.
+
+## 문제 신고
+
+[기존 이슈](https://github.com/socio2643/obsidian-media-properties/issues)를 검색하거나 한·영 양식으로 새 이슈를 작성해 주세요. 파일 확장자, 옵시디언 버전, 재현 순서가 있으면 도움이 됩니다. 저장에 실패하면 원본 편집을 중단하세요. 개인 경로는 가리고, 실제 미디어 대신 공개해도 되는 예제 파일을 사용하세요.
+
+## 외부 소프트웨어
+
+내장 [ExifTool 13.69](https://github.com/exiftool/exiftool/tree/13.69)의 저작자는 Phil Harvey입니다. [저작권과 이용 조건](tools/exiftool/README) 및 [라이선스 파일](tools/exiftool/LICENSE)은 ExifTool에 적용되며 플러그인 전체의 라이선스가 아닙니다. Mutagen과 MKVToolNix는 필요한 경우 별도로 설치합니다.
