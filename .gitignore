@@ -1,0 +1,7 @@
+/data.json
+.DS_Store
+.mp-work-*/
+*.mp-backup
+.env
+.env.*
+node_modules/
