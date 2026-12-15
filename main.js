@@ -85,7 +85,7 @@ function advanced(p,root){const adv=el(root,'div','mp-advanced');let ext=p.app.w
  el(where,'h4','','표시할 메타데이터');el(where,'small','','◎ 핵심　○ 일반　△ 선택 · 활용도 추천이며 사용 통계가 아닙니다. 잠긴 항목은 파일에 값이 있을 때만 표시합니다.');const labels={tags:'태그',title:'제목',author:extAudio.includes(ext)?'아티스트':'작성자'};
  for(const [key,mark] of Object.entries(catalog[ext])){const item=new Setting(where).setName(mark+'　'+(labels[key]||extras[key][0]));if(extras[key])setIcon(el(item.nameEl,'span','mp-lock'),'lock');item.addToggle(sw=>sw.setValue(!!visible[key]).onChange(on=>{visible[key]=on;(p.data.visible??={})[ext]=visible;refresh()}))}}
  draw()}
-function controls(p,root){const group=el(root,'details','mp-general');el(group,'summary','','자동 저장과 화면 설정');for(const [k,label] of Object.entries({finder:'Finder 태그·주석 연동',props:'속성 표시',notes:'메모 표시',wide:'전체 너비',showStatus:'하단 상태 표시'}))new Setting(group).setName(label).addToggle(t=>t.setValue(p.o[k]).onChange(b=>{p.o[k]=b;p.settings();p.status()}));for(const [k,label,min,max] of [['size','노트 높이 (%)',18,82],['font','본문 크기 (%)',75,150],['gap','속성 행 여백 (px)',0,12]])new Setting(group).setName(label).addSlider(s=>{if(k==='size')p.heightSlider=s;s.setLimits(min,max,1).setValue(p.o[k]).setDynamicTooltip().onChange(n=>{p.o[k]=n;p.settings()})});el(group,'small','','입력을 멈추면 원본 파일을 수정합니다. Finder 연동은 Mac의 별도 확장 속성입니다. 서명된 PDF에는 사용하지 마세요.');new Setting(root).setName('열지 않은 미디어의 태그도 포함').setDesc('시작할 때 이미지·MP4·MOV·PDF의 태그를 메모리로 읽습니다. iCloud 파일이 내려받아질 수 있습니다. 끄면 이번 세션에 연 파일만 표시합니다.').addToggle(t=>t.setValue(!!p.o.indexMedia).onChange(on=>{p.o.indexMedia=on;p.settings();p.refreshTagScope()}));advanced(p,root)}
+function controls(p,root){const group=el(root,'details','mp-general');el(group,'summary','','화면과 Finder 연동');for(const [k,label] of Object.entries({finder:'Finder 태그·주석 연동',props:'속성 표시',notes:'메모 표시',wide:'전체 너비',showStatus:'하단 상태 표시'}))new Setting(group).setName(label).addToggle(t=>t.setValue(p.o[k]).onChange(b=>{p.o[k]=b;p.settings();p.status()}));for(const [k,label,min,max] of [['size','노트 높이 (%)',18,82],['font','본문 크기 (%)',75,150],['gap','속성 행 여백 (px)',0,12]])new Setting(group).setName(label).addSlider(s=>{if(k==='size')p.heightSlider=s;s.setLimits(min,max,1).setValue(p.o[k]).setDynamicTooltip().onChange(n=>{p.o[k]=n;p.settings()})});el(group,'small','','입력을 멈추면 원본 파일을 수정합니다. Finder 연동은 Mac의 별도 확장 속성입니다. 서명된 PDF에는 사용하지 마세요.');new Setting(root).setName('열지 않은 미디어의 태그와 백링크도 포함').setDesc('시작할 때 이미지·MP4·MOV·PDF의 태그와 메모를 메모리로 읽습니다. iCloud 파일이 내려받아질 수 있습니다. 끄면 이번 세션에 연 파일만 표시합니다.').addToggle(t=>t.setValue(!!p.o.indexMedia).onChange(on=>{p.o.indexMedia=on;p.settings();p.refreshTagScope()}));advanced(p,root)}
 class Prefs extends PluginSettingTab{constructor(a,p){super(a,p);this.p=p}display(){this.containerEl.empty();controls(this.p,this.containerEl)}hide(){this.p.heightSlider=null}}
 // Properties from Obsidian's installed editor. Keep the private API in one place.
 const nativeTypes = {list:'multitext', text:'text', date:'date', number:'number', checkbox:'checkbox', tags:'tags'};
@@ -188,13 +188,14 @@ async function scanEmbeddedTags(plugin){
     }
     if(!batch.size)continue;
     try{
-      const args=['-config','','-j','-G1','-s','-XMP-dc:Subject','-XMP-mpnote:all','-IPTC:Keywords','-PDF:Keywords','-ItemList:Keywords','-Keys:Keywords',...batch.keys()];
+      const args=['-config','','-j','-G1','-s','-XMP-dc:Subject','-XMP-dc:Description','-XMP-mpnote:all','-IPTC:Keywords','-PDF:Keywords','-ItemList:Keywords','-Keys:Keywords',...batch.keys()];
       const items=JSON.parse(await run('exiftool',args));
       if(plugin.dead||!plugin.o.indexMedia)return;
       for(const item of items){
         const file=batch.get(item.SourceFile.normalize('NFC'));
         if(!file||plugin.docs.has(file)||!app.vault.getAbstractFileByPath(file))continue;
         mediaTags.set(file,embeddedTags(item));
+        plugin.indexNote(file,String(item['XMP-dc:Description']||''));
       }
     }catch(e){failures++;console.warn('Media Properties tag scan',e.message)}
   }
@@ -229,6 +230,7 @@ function installTagIntegration(plugin){
   plugin.refreshTagScope=()=>{
     if(plugin.dead)return;
     if(!plugin.o.indexMedia){
+      plugin.clearScannedNotes();
       for(const file of index.files.keys())if(!plugin.docs.has(file))index.files.delete(file);
       schedule();return;
     }
@@ -354,8 +356,108 @@ function mountProperty(plugin, view, container, key, type, model, fieldName, cha
     return false;
   }
 }
+// Use Obsidian's own link formatter so duplicate names follow the vault's path rules.
+function bindVaultDrop(app, text, doc){
+  function files(){
+    const drag=app.dragManager?.draggable;
+    const list=drag?.type==='files'?drag.files:drag?.type==='file'?[drag.file]:[];
+    return (list||[]).filter(f=>f?.extension&&app.vault.getAbstractFileByPath(f.path)===f);
+  }
+  text.ondragover=event=>{
+    if(doc.r.locked||!files().length)return;
+    event.preventDefault();event.stopPropagation();
+    if(event.dataTransfer)event.dataTransfer.dropEffect='link';
+  };
+  text.ondrop=event=>{
+    const targets=files();
+    if(!targets.length||doc.r.locked)return;
+    event.preventDefault();event.stopPropagation();
+    const value=targets.map(f=>app.fileManager.generateMarkdownLink(f,doc.path)).join('\n');
+    const start=text.selectionStart,end=text.selectionEnd;
+    text.focus();text.setRangeText(value,start,end,'end');
+    text.oninput();
+  };
+}
+
+// Only retain notes containing internal references. Never write to resolvedLinks.
+function mediaRefs(note){
+  const refs=[];
+  const pattern=/```[\s\S]*?```|`[^`\n]*`|\[\[([^\]|\n]+)(?:\|[^\]\n]*)?\]\]|\[[^\]\n]*\]\((<[^>]+>|(?:[^()\s]|\([^()]*\))+)\)/g;
+  for(const m of note.matchAll(pattern)){
+    if(!m[1]&&!m[2]||note[m.index-1]==='\\')continue;
+    let link=(m[1]||m[2].replace(/^<|>$/g,'')).split('#')[0].trim();
+    if(!link||/^(?:[a-z]+:|\/\/)/i.test(link))continue;
+    if(m[2])try{link=decodeURIComponent(link)}catch{continue}
+    refs.push({link,range:[m.index,m.index+m[0].length]});
+  }
+  return refs;
+}
+function installMediaBacklinks(plugin){
+  const {app}=plugin, notes=new Map(), hooks=new Map();
+  let timer;
+  function show(pane,target){
+    if(!target||pane.backlinkCollapsed||plugin.dead)return;
+    const dom=pane.backlinkDom;
+    for(const [source,{note,refs}] of notes){
+      const file=app.vault.getAbstractFileByPath(source);
+      if(!file||file===target)continue;
+      const content=refs.filter(ref=>app.metadataCache.getFirstLinkpathDest(ref.link,source)===target).map(ref=>ref.range);
+      if(content.length&&(!pane.passSearchFilter||pane.passSearchFilter(file,note)))
+        dom.addResult(file,{content,properties:[]},note);
+    }
+    pane.backlinkCountEl.textContent=String(dom.getMatchCount());dom.changed();
+  }
+  function restore(pane){
+    const {original,wrapped,own}=hooks.get(pane);
+    if(pane.recomputeBacklink===wrapped){
+      if(own)pane.recomputeBacklink=original;else delete pane.recomputeBacklink;
+      if(pane.file&&pane.backlinkCountEl?.isConnected)pane.recomputeBacklink(pane.file);
+    }
+    hooks.delete(pane);
+  }
+  function sync(){
+    const panes=new Set(app.workspace.getLeavesOfType('backlink').map(l=>l.view?.backlink));
+    for(const pane of hooks.keys())if(!panes.has(pane)||!notes.size)restore(pane);
+    if(!notes.size)return;
+    for(const pane of panes){
+      const dom=pane?.backlinkDom;
+      if(!dom?.addResult||!dom.getMatchCount||!dom.changed||!pane.backlinkCountEl||typeof pane.recomputeBacklink!=='function')continue;
+      if(!hooks.has(pane)){
+        const original=pane.recomputeBacklink;
+        function wrapped(target){
+          const result=original.call(this,target);
+          try{show(this,target)}catch(error){console.warn('Media Properties: backlinks',error)}
+          return result;
+        }
+        hooks.set(pane,{original,wrapped,own:Object.hasOwn(pane,'recomputeBacklink')});
+        pane.recomputeBacklink=wrapped;
+      }
+      if(pane.file)pane.recomputeBacklink(pane.file);
+    }
+  }
+  function refresh(){clearTimeout(timer);if(!plugin.dead)timer=setTimeout(sync,120)}
+  plugin.indexNote=(source,note)=>{
+    if(plugin.dead||notes.get(source)?.note===note)return;
+    const refs=mediaRefs(note||'');
+    if(refs.length)notes.set(source,{note,refs});else if(!notes.delete(source))return;
+    refresh();
+  };
+  plugin.clearScannedNotes=()=>{for(const source of notes.keys())if(!plugin.docs.has(source))notes.delete(source);refresh()};
+  function move(from,to){
+    for(const [source,data] of [...notes])if(source===from||source.startsWith(from+'/')){
+      notes.delete(source);if(to)notes.set(to+source.slice(from.length),data);
+    }
+    refresh();
+  }
+  plugin.registerEvent(app.vault.on('rename',(f,old)=>move(old,f.path)));
+  plugin.registerEvent(app.vault.on('delete',f=>move(f.path,null)));
+  plugin.registerEvent(app.workspace.on('layout-change',refresh));
+  plugin.registerEvent(app.workspace.on('file-open',refresh));
+  plugin.register(()=>{clearTimeout(timer);for(const pane of hooks.keys())restore(pane);notes.clear()});
+}
+
 module.exports=class Media extends Plugin{
- async onload(){bundledExif=path.join(this.app.vault.adapter.getFullPath(this.manifest.dir||this.app.vault.configDir+'/plugins/'+this.manifest.id),'tools','exiftool','exiftool');this.data=(await this.loadData())||{};this.o={...opts,...this.data.options};delete this.o.write;delete this.o.backup;this.views=new Map();this.docs=new Map();installTagIntegration(this);this.noteStatus=this.addStatusBarItem();this.noteStatus.classList.add('mp-status');this.noteStatus.style.display='none';this.q=Promise.resolve();this.addSettingTab(new Prefs(this.app,this));const w=this.app.workspace;const sync=()=>{this.status();clearTimeout(this.timer);this.timer=setTimeout(()=>this.scan(),100)};for(const e of ['active-leaf-change','layout-change','file-open'])this.registerEvent(w.on(e,sync));w.onLayoutReady(sync);this.registerEvent(this.app.vault.on('rename',sync));this.registerEvent(this.app.vault.on('modify',f=>{const d=this.docs.get(f.path);if(d&&!d.busy&&d.loaded){io.stat(d.file).then(s=>{if(!d.busy&&stamp(s)!==d.stamp){if(!d.dirty)this.loadFile(d);else{d.changed=true;this.refresh(d)}}}).catch(()=>{})}}))}
+ async onload(){bundledExif=path.join(this.app.vault.adapter.getFullPath(this.manifest.dir||this.app.vault.configDir+'/plugins/'+this.manifest.id),'tools','exiftool','exiftool');this.data=(await this.loadData())||{};this.o={...opts,...this.data.options};delete this.o.write;delete this.o.backup;this.views=new Map();this.docs=new Map();installMediaBacklinks(this);installTagIntegration(this);this.noteStatus=this.addStatusBarItem();this.noteStatus.classList.add('mp-status');this.noteStatus.style.display='none';this.q=Promise.resolve();this.addSettingTab(new Prefs(this.app,this));const w=this.app.workspace;const sync=()=>{this.status();clearTimeout(this.timer);this.timer=setTimeout(()=>this.scan(),100)};for(const e of ['active-leaf-change','layout-change','file-open'])this.registerEvent(w.on(e,sync));w.onLayoutReady(sync);this.registerEvent(this.app.vault.on('rename',sync));this.registerEvent(this.app.vault.on('modify',f=>{const d=this.docs.get(f.path);if(d&&!d.busy&&d.loaded){io.stat(d.file).then(s=>{if(!d.busy&&stamp(s)!==d.stamp){if(!d.dirty)this.loadFile(d);else{d.changed=true;this.refresh(d)}}}).catch(()=>{})}}))}
  settings(){for(const v of this.views.values())this.style(v);this.data.options={...this.o};clearTimeout(this.delay);this.delay=setTimeout(()=>this.persist(),300)}
  persist(){this.delay=null;this.q=this.q.then(()=>this.saveData(this.data)).catch(()=>new Notice('설정 저장 실패'))}
  divider(v){
@@ -372,11 +474,9 @@ module.exports=class Media extends Plugin{
    if(!msg)return;
    let state=d.warning||'';
    if(d.loading)state='읽는 중…';
-   else if(d.busy)state='저장 중…';
    else if(d.error)state=d.error;
    else if(d.r.locked)state='읽기 전용';
    else if(d.changed)state='외부 변경 감지 · 자동 저장 중지. 편집 내용을 복사한 뒤 파일을 다시 여세요.';
-   else if(d.dirty)state='자동 저장 대기';
    if(msg.textContent!==state)msg.textContent=state;
    msg.title=state;
    msg.classList.toggle('mp-warn',!!(d.error||d.warning||d.changed));
@@ -402,11 +502,11 @@ module.exports=class Media extends Plugin{
  scan(){if(this.dead)return;let live=new Set();this.app.workspace.iterateAllLeaves(leaf=>{const view=leaf.view,f=view.file;if(!f||leaf.isDeferred||!['image','audio','video','pdf'].includes(view.getViewType()))return;const media=view.contentEl||view.containerEl?.querySelector('.view-content');if(!media?.parentElement)return;live.add(leaf);const old=this.views.get(leaf);if(old&&old.d.path===f.path&&old.panel.parentElement===media.parentElement&&old.media===media)return;if(old)this.detach(old);const host=media.parentElement;host.classList.add('mp-host');media.classList.add('mp-media');const panel=el(host,'div','mp-panel');let d=this.docs.get(f.path);if(!d){d={path:f.path,file:this.app.vault.adapter.getFullPath(f.path),r:{title:'',author:'',tags:[],rows:[],note:''}};this.docs.set(f.path,d);this.loadFile(d)}const v={leaf,host,panel,media,d};this.views.set(leaf,v);this.render(v)});for(const v of [...this.views.values()])if(!live.has(v.leaf))this.detach(v);this.status()}
  autosave(d){if(!d.loaded||d.r.locked||d.loading)return;d.revision=(d.revision||0)+1;d.dirty=true;d.saved=false;d.error='';clearTimeout(d.timer);d.timer=setTimeout(()=>this.flush(d),900);this.refresh(d)}
  flush(d){clearTimeout(d.timer);if(d.busy||!d.loaded||!d.dirty||d.changed||d.r.locked)return d.task;const rev=d.revision;const snapshot={...d,r:JSON.parse(JSON.stringify(d.r)),finder:this.o.finder!==false};d.busy=true;this.refresh(d);
- d.task=(async()=>{try{for(let i=0;;i++){try{await write(snapshot);break}catch(e){if(!e.retryMac||i>=2)throw e;await new Promise(resolve=>setTimeout(resolve,200))}}d.stamp=snapshot.stamp;d.warning=snapshot.warning||'';d.error='';d.dirty=rev!==d.revision;d.saved=!d.dirty;if(!this.dead){this.mediaTags.set(d.path,snapshot.r.tags);this.inspect(d)}if(process.platform==='darwin')macTool('mdimport',['-i',d.file]).catch(()=>{})}catch(e){d.error='자동 저장 실패 · '+e.message;d.saved=false;d.dirty=true;new Notice(d.error)}finally{d.busy=false;this.refresh(d);if(rev!==d.revision&&!d.changed)this.flush(d)}})();return d.task}
+ d.task=(async()=>{try{for(let i=0;;i++){try{await write(snapshot);break}catch(e){if(!e.retryMac||i>=2)throw e;await new Promise(resolve=>setTimeout(resolve,200))}}d.stamp=snapshot.stamp;d.warning=snapshot.warning||'';d.error='';d.dirty=rev!==d.revision;d.saved=!d.dirty;if(!this.dead){this.mediaTags.set(d.path,snapshot.r.tags);this.indexNote(d.path,snapshot.r.note);this.inspect(d)}if(process.platform==='darwin')macTool('mdimport',['-i',d.file]).catch(()=>{})}catch(e){d.error='자동 저장 실패 · '+e.message;d.saved=false;d.dirty=true;new Notice(d.error)}finally{d.busy=false;this.refresh(d);if(rev!==d.revision&&!d.changed)this.flush(d)}})();return d.task}
  status(){const bar=this.noteStatus;if(!bar)return;const v=this.views.get(this.app.workspace.activeLeaf);bar.style.display='none';if(!this.o.showStatus||!v||v.d.loading)return;const {r}=v.d,options=optionsFor(this,extension(v.d));const count=fields.filter(([k])=>options[k]).length+r.rows.filter(x=>x.key.trim()).length+(v.d.extra||[]).length;const text=r.note||'';const words=text.trim()?text.trim().split(/\s+/u).length:0;bar.replaceChildren();bar.style.display='flex';const props=el(bar,'span','mp-stat',count+'개 속성');props.title='선택한 표시 속성 및 이름이 있는 사용자 속성';props.onclick=()=>{if(this.o.props){v.closed=!v.closed;this.render(v)}};const mode=el(bar,'span','mp-stat');setIcon(mode,v.preview?'book-open':'pencil');mode.title=v.preview?'편집':'읽기 보기';mode.onclick=()=>{v.preview=!v.preview;this.render(v)};el(bar,'span','',words+'개 단어');el(bar,'span','',Array.from(text).length+'개 문자')}
  async inspect(d){const ticket=d.ticket=(d.ticket||0)+1;d.extra=[];const ext=extension(d),o=optionsFor(this,ext);const keys=(formats[ext]||'').split(' ').filter(k=>extras[k]&&o[k]);if(!keys.length)return;const tags=[...new Set(keys.flatMap(k=>extras[k][1].split(' ')))];try{const [result]=JSON.parse(await run('exiftool',['-config','','-j','-G1','-s',...tags.map(k=>'-'+k),d.file]));if(ticket!==d.ticket)return;for(const k of keys){const [label,names]=extras[k];for(const name of names.split(' ')){const found=Object.entries(result).find(([key])=>key===name||key.endsWith(':'+name));if(found&&found[1]!=null){d.extra.push([label,String(found[1])]);break}}}}catch(e){if(ticket!==d.ticket)return;new Notice('선택한 속성을 읽지 못했습니다: '+e.message)}for(const v of this.views.values())if(v.d===d&&v.extraBox?.isConnected)this.extraRows(v);this.status()}
  extraRows(v){v.extraBox.replaceChildren();for(const [label,value] of v.d.extra||[]){const line=el(v.extraBox,'div','metadata-property');const key=el(line,'div','metadata-property-key');const lock=el(key,'span','mp-lock');setIcon(lock,'lock');lock.title='읽기 전용';el(key,'span','mp-label',label);el(line,'div','metadata-property-value mp-static',value)}}
- async loadFile(d){clearTimeout(d.timer);this.inspect(d);d.error='';d.loaded=false;d.busy=false;d.loading=true;this.refresh(d);try{const s=stamp(await io.stat(d.file));const r=unpack(await metadata(d.file));if(s!==stamp(await io.stat(d.file)))throw Error('읽는 중 원본이 변경됐습니다. 파일을 다시 열어 주세요.');d.stamp=s;d.r=r;this.mediaTags.set(d.path,r.tags);defaultsFor(this,extension(d),r);d.warning='';d.loaded=true;d.changed=d.dirty=d.saved=false}catch(e){d.error=e.message.includes('mutagen')?'Python mutagen 필요':e.message}finally{d.loading=false;this.redraw(d)}}
+ async loadFile(d){clearTimeout(d.timer);this.inspect(d);d.error='';d.loaded=false;d.busy=false;d.loading=true;this.refresh(d);try{const s=stamp(await io.stat(d.file));const r=unpack(await metadata(d.file));if(s!==stamp(await io.stat(d.file)))throw Error('읽는 중 원본이 변경됐습니다. 파일을 다시 열어 주세요.');d.stamp=s;d.r=r;this.mediaTags.set(d.path,r.tags);this.indexNote(d.path,r.note);defaultsFor(this,extension(d),r);d.warning='';d.loaded=true;d.changed=d.dirty=d.saved=false}catch(e){d.error=e.message.includes('mutagen')?'Python mutagen 필요':e.message}finally{d.loading=false;this.redraw(d)}}
  redraw(d){for(const v of this.views.values())if(v.d===d)this.render(v)}
  render(v){
    this.status();
@@ -461,6 +561,6 @@ renderPropertyList({v,r,fields,shown,row,list,content,ext,p,update}){
   }).className='metadata-add-button';
 }
 renderNote({v,d,r,main,p,icon,change}){
- const note=el(main,'div','mp-note');icon(note,v.preview?'pencil':'book-open',v.preview?'편집':'읽기 보기',()=>{v.preview=!v.preview;this.render(v)});if(v.preview){v.comp=this.addChild(new Component());const dest=el(note,'div','markdown-rendered');MarkdownRenderer.render(this.app,r.note||'메모 없음',dest,d.path,v.comp).catch(console.error)}else{const text=el(note,'textarea','mp-text');text.onkeydown=e=>{if(e.isComposing||!(e.metaKey||e.ctrlKey)||e.altKey)return;let key=e.key.toLowerCase();if(!['b','i','k','s'].includes(key))return;e.preventDefault();e.stopPropagation();if(key==='s'){this.flush(d);return}const a=text.selectionStart,b=text.selectionEnd,sel=text.value.slice(a,b),mark=key==='b'?'**':key==='i'?'*':'[';text.setRangeText(mark+sel+(key==='k'?']()':mark),a,b,'end');if(key==='k')text.setSelectionRange(b+3,b+3);else text.setSelectionRange(a+mark.length,b+mark.length);text.oninput()};text.value=r.note;text.placeholder='';const resize=()=>{text.style.height='auto';text.style.height=text.scrollHeight+6+'px'};text.oninput=e=>{r.note=text.value;resize();if(!e?.isComposing)change();else clearTimeout(d.timer)};text.oncompositionend=()=>text.oninput();text.onblur=()=>{if(d.dirty&&!d.error)this.flush(d)};p.ownerDocument.defaultView.requestAnimationFrame(resize)}}
+ const note=el(main,'div','mp-note');icon(note,v.preview?'pencil':'book-open',v.preview?'편집':'읽기 보기',()=>{v.preview=!v.preview;this.render(v)});if(v.preview){v.comp=this.addChild(new Component());const dest=el(note,'div','markdown-rendered');MarkdownRenderer.render(this.app,r.note||'메모 없음',dest,d.path,v.comp).catch(console.error)}else{const text=el(note,'textarea','mp-text');bindVaultDrop(this.app,text,d);text.onkeydown=e=>{if(e.isComposing||!(e.metaKey||e.ctrlKey)||e.altKey)return;let key=e.key.toLowerCase();if(!['b','i','k','s'].includes(key))return;e.preventDefault();e.stopPropagation();if(key==='s'){this.flush(d);return}const a=text.selectionStart,b=text.selectionEnd,sel=text.value.slice(a,b),mark=key==='b'?'**':key==='i'?'*':'[';text.setRangeText(mark+sel+(key==='k'?']()':mark),a,b,'end');if(key==='k')text.setSelectionRange(b+3,b+3);else text.setSelectionRange(a+mark.length,b+mark.length);text.oninput()};text.value=r.note;text.placeholder='';const resize=()=>{text.style.height='auto';text.style.height=text.scrollHeight+6+'px'};text.oninput=e=>{r.note=text.value;resize();if(!e?.isComposing)change();else clearTimeout(d.timer)};text.oncompositionend=()=>text.oninput();text.onblur=()=>{if(d.dirty&&!d.error)this.flush(d)};p.ownerDocument.defaultView.requestAnimationFrame(resize)}}
  onunload(){this.dead=true;clearTimeout(this.countTimer);for(const d of this.docs.values())if(d.dirty&&!d.error)this.flush(d);clearTimeout(this.timer);if(this.delay){clearTimeout(this.delay);this.persist()}for(const v of [...this.views.values()])this.detach(v)}
 };
